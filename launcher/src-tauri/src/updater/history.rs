@@ -165,7 +165,7 @@ pub fn previous_releases() -> Result<Vec<UpdateInfo>> {
 
 // The checksum authenticates the ZIP against the release metadata. Check the
 // actual payload as well to catch mislabelled or mixed release artifacts.
-fn build_stamp(exe: &[u8]) -> Result<&[u8]> {
+pub(super) fn build_stamp(exe: &[u8]) -> Result<&[u8]> {
     ensure!(exe.starts_with(b"MZ"), "Not a VODKA executable");
     let mut stamp = None;
     for (offset, _) in exe.iter().enumerate().filter(|(_, b)| **b == b'V') {
@@ -322,9 +322,10 @@ mod tests {
     #[test]
     fn missing_or_null_title_and_notes_use_the_release_tag() {
         for nullable in [false, true] {
+            let page = Source::GitHub.page();
             let mut json = serde_json::json!({
                 "tag_name":"v0.5.0", "draft":false, "prerelease":false,
-                "html_url":"https://github.com/skuza-oss/vodka/releases/tag/v0.5.0"
+                "html_url": format!("{page}/tag/v0.5.0")
             });
             if nullable {
                 json["name"] = serde_json::Value::Null;

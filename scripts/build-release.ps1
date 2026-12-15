@@ -15,7 +15,17 @@ The launcher is built into <TargetDir>\launcher.
 Packages existing builds. Both must carry a build ID of the current commit, from the same run
 of this script.
 .PARAMETER SkipInstaller
-Builds only the portable package and removes any previous installer from dist.
+Builds only portable packages and removes any previous installer from dist.
+.PARAMETER WithLinux
+Also package vodka-linux-x86_64.tar.gz for Wine or Proton using Python 3.10+ on PATH.
+Omitting this switch removes any previous Linux archive from dist.
+.PARAMETER LinuxLauncher
+Path to the native x86-64 Tauri launcher from a trusted Linux build of this commit.
+.PARAMETER LinuxLauncherSha256
+SHA-256 supplied by that build, verified before and after packing.
+.PARAMETER BuildId
+Shared <commit12>-<yyyyMMddHHmmss> identity. Required for a fresh -WithLinux build.
+With -SkipBuild the staged Windows executables provide the identity.
 .PARAMETER AllowDirty
 Packages a checkout with uncommitted changes, including untracked files (test builds only).
 .EXAMPLE
@@ -26,6 +36,10 @@ param(
     [string]$TargetDir = $env:CARGO_TARGET_DIR,
     [switch]$SkipBuild,
     [switch]$SkipInstaller,
+    [switch]$WithLinux,
+    [string]$LinuxLauncher,
+    [string]$LinuxLauncherSha256,
+    [string]$BuildId,
     [switch]$AllowDirty,
     [switch]$Help
 )
@@ -166,15 +180,46 @@ $version = Get-LauncherVersion (Join-Path $launcherDir 'src-tauri\Cargo.toml')
 $versions = [ordered]@{
     'launcher/src-tauri/Cargo.toml' = $version
     'launcher/src-tauri/Cargo.lock' = Get-LauncherVersion (Join-Path $launcherDir 'src-tauri\Cargo.lock')
-    'launcher/src-tauri/tauri.conf.json' = (Get-Content -Raw (Join-Path $launcherDir 'src-tauri\tauri.conf.json') | ConvertFrom-Json).version
-    'launcher/package.json' = (Get-Content -Raw (Join-Path $launcherDir 'package.json') | ConvertFrom-Json).version
-    'CHANGELOG.md' = ([regex]::Match((Get-Content -Raw (Join-Path $repo 'CHANGELOG.md')), '(?m)^## (\d\S*)')).Groups[1].Value
+    'launcher/src-tauri/tauri.conf.json' = (Get-Content -LiteralPath (Join-Path $launcherDir 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json).version
+    'launcher/package.json' = (Get-Content -LiteralPath (Join-Path $launcherDir 'package.json') -Raw | ConvertFrom-Json).version
+    'CHANGELOG.md' = ([regex]::Match((Get-Content -LiteralPath (Join-Path $repo 'CHANGELOG.md') -Raw), '(?m)^## (\d\S*)')).Groups[1].Value
 }
 $mismatches = @($versions.Values | Where-Object { $_ -isnot [string] -or $_ -cne $version })
 if ($version -notmatch '^\d+\.\d+\.\d+$' -or $mismatches.Count) {
     throw "Versions disagree: $(($versions.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ')."
 }
 
+# Resolve the installer tool before the long build: a missing NSIS should fail now,
+# not after the fat-LTO link and shader pass (the pnpm check below does the same).
+$makensis = if (-not $SkipInstaller) { Find-Makensis } else { $null }
+if ($BuildId -and $BuildId -cnotmatch ('^' + $commit.Substring(0, 12) + '-[0-9]{14}$')) {
+    throw 'BuildId must match the current commit and a 14-digit UTC timestamp.'
+}
+if ($WithLinux) {
+    if (-not $LinuxLauncher -or $LinuxLauncherSha256 -notmatch '^[a-f0-9]{64}$') {
+        throw 'Pass -LinuxLauncher and -LinuxLauncherSha256 from the trusted native build.'
+    }
+    if (-not $SkipBuild -and -not $BuildId) { throw 'Pass the matching Linux -BuildId.' }
+    $LinuxLauncher = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($LinuxLauncher)
+    if (-not (Test-Path -LiteralPath $LinuxLauncher -PathType Leaf)) {
+        throw "Missing Linux Tauri launcher '$LinuxLauncher'. Build it with bash linux/build-native.sh."
+    }
+    $nativeFile = Get-Item -LiteralPath $LinuxLauncher -Force
+    if ($nativeFile.PSIsContainer -or ($nativeFile.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Linux launcher must be a regular file.'
+    }
+    if ((Get-FileHash -LiteralPath $LinuxLauncher -Algorithm SHA256).Hash -ne $LinuxLauncherSha256) {
+        throw 'Linux launcher SHA-256 mismatch.'
+    }
+    $python = Get-Command python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $python) { throw 'Packaging with -WithLinux requires Python 3.10+ on PATH.' }
+    & $python.Source -B -c 'import sys; sys.exit(sys.version_info < (3, 10))'
+    if ($LASTEXITCODE -ne 0) { throw 'Packaging with -WithLinux requires Python 3.10+ on PATH.' }
+    $linuxPackager = Join-Path $repo 'linux\package.py'
+    if (-not (Test-Path -LiteralPath $linuxPackager -PathType Leaf)) {
+        throw "Missing Linux packaging input '$linuxPackager'."
+    }
+}
 $exe = Join-Path $TargetDir "$targetTriple\release\vodka.exe"
 $launcherExe = Join-Path $launcherTargetDir 'release\larp-launcher.exe'
 
@@ -188,9 +233,12 @@ if ($SkipBuild) {
     if ($ids.Count -ne 1 -or -not $ids[0].StartsWith($commit.Substring(0, 12) + '-')) {
         throw "'$exe' was not built by this script from commit $($commit.Substring(0, 12)). Run without -SkipBuild."
     }
+    if ($BuildId -and $BuildId -cne $ids[0]) { throw 'BuildId differs from the staged Windows build.' }
     $buildId = $ids[0]
 } else {
-    $buildId = $commit.Substring(0, 12) + '-' + (Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss')
+    if (-not $BuildId) {
+        $buildId = $commit.Substring(0, 12) + '-' + (Get-Date).ToUniversalTime().ToString('yyyyMMddHHmmss')
+    }
     $dxc = Find-Dxc
     & $dxc -help | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "DXC failed to start at '$dxc'." }
@@ -246,20 +294,17 @@ Assert-BuildId 'vodka-launcher.exe' ([IO.File]::ReadAllBytes($launcherExe)) $bui
 # build.rs writes shader output below the checkout, independent of CARGO_TARGET_DIR.
 $shaderSource = Join-Path $repo 'shaders\replace'
 $shaderOutput = Join-Path $repo 'target\shader-replace'
-# Exclude shaders listed in RETIRED (crates/larp-gpu/src/shader_replace.rs) so clean installs
-# do not ship unused graphics-stage replacements or log "is retired" lines on boot (#227).
-$shaderReplaceRs = Get-Content -Raw (Join-Path $repo 'crates\larp-gpu\src\shader_replace.rs')
-# Upstream moved the list into an included file; read it there when it is.
-$retiredFile = Join-Path $repo 'crates\larp-gpu\src\retired_shaders.rs'
-if (Test-Path $retiredFile) { $shaderReplaceRs = Get-Content -Raw $retiredFile }
+# Exclude shaders listed in RETIRED (crates/larp-gpu/src/retired_shaders.rs) so clean installs
+# do not ship retired replacements or log "is retired" lines on boot (#227).
+$shaderReplaceRs = Get-Content -Raw -LiteralPath (Join-Path $repo 'crates\larp-gpu\src\retired_shaders.rs')
 # Fail closed if the Rust format changes, even if some entries still look valid.
 $retiredBlocks = [regex]::Matches(($shaderReplaceRs -replace '(?m)//.*$', ''),
     '(?ms)^[ \t]*const RETIRED:\s*&\[&str\]\s*=\s*&\[(.*?)\];')
-if ($retiredBlocks.Count -ne 1) { throw 'Expected one RETIRED shader list in shader_replace.rs.' }
+if ($retiredBlocks.Count -ne 1) { throw 'Expected one RETIRED shader list in retired_shaders.rs.' }
 $retiredBlock = $retiredBlocks[0].Groups[1].Value.Trim() -replace ',$', ''
 $retiredShaders = foreach ($entry in $retiredBlock.Split(',')) {
     if ($entry.Trim() -cnotmatch '^"([0-9a-f]{16}\.(?:compute|pixel|vertex|mesh))"$') {
-        throw "Invalid or empty RETIRED shader entry in shader_replace.rs: '$entry'."
+        throw "Invalid or empty RETIRED shader entry in retired_shaders.rs: '$entry'."
     }
     $Matches[1]
 }
@@ -268,19 +313,14 @@ $latestInclude = Get-ChildItem -LiteralPath (Join-Path $repo 'shaders') -File -R
     Sort-Object LastWriteTimeUtc -Descending |
     Select-Object -First 1
 $sources = @(Get-ChildItem -LiteralPath $shaderSource -File |
-    Where-Object Extension -In '.hlsl', '.views', '.interface' |
+    Where-Object Extension -In '.hlsl', '.views', '.interface', '.cbvs', '.srvs', '.tsrvs', '.tuavs' |
     Where-Object {
         $stem = [IO.Path]::GetFileNameWithoutExtension($_.Name).ToLowerInvariant()
         $retiredShaders -notcontains $stem
     })
 if (-not ($sources | Where-Object Extension -EQ '.hlsl')) { throw 'No replacement shader sources found.' }
 
-$shaderFiles = foreach ($source in $sources) {
-    $name = if ($source.Extension -eq '.hlsl') {
-        [IO.Path]::ChangeExtension($source.Name, '.dxil')
-    } else {
-        $source.Name
-    }
+function Get-ShaderOutput([IO.FileInfo]$source, [string]$name) {
     $path = Join-Path $shaderOutput $name
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing shader output '$path'." }
     $output = Get-Item -LiteralPath $path
@@ -293,17 +333,34 @@ $shaderFiles = foreach ($source in $sources) {
         throw "Shader metadata '$path' differs from its source. Rebuild before packaging."
     }
     $output
+}
+
+# Only this compute shader has an unoptimized Blackwell variant. Keep the
+# relative paths explicit so an old or unrelated output cannot enter the ZIP.
+$shadowName = '191ecaed66eea3b1.compute.dxil'
+$shaderFiles = [ordered]@{}
+foreach ($source in $sources) {
+    $name = if ($source.Extension -eq '.hlsl') {
+        [IO.Path]::ChangeExtension($source.Name, '.dxil')
+    } else {
+        $source.Name
+    }
+    $shaderFiles[$name] = Get-ShaderOutput $source $name
+    if ($name -eq $shadowName) {
+        $odName = "nvidia-od/$shadowName"
+        $od = Get-ShaderOutput $source $odName
+        if ((Get-FileHash -LiteralPath $od.FullName).Hash -eq (Get-FileHash -LiteralPath $shaderFiles[$name].FullName).Hash) {
+            throw "Blackwell shader '$odName' is identical to the optimized shader. Rebuild before packaging."
+        }
+        $shaderFiles[$odName] = $od
+    }
     # The miss form (<hash>.<stage>.miss.dxil, build.rs: sources naming LARP_RT_MISS), used on
     # cards below ray-tracing tier 1.1.
     if ($source.Extension -eq '.hlsl') {
-        $missPath = Join-Path $shaderOutput ([IO.Path]::ChangeExtension($source.Name, '.miss.dxil'))
+        $missName = [IO.Path]::ChangeExtension($source.Name, '.miss.dxil')
+        $missPath = Join-Path $shaderOutput $missName
         if (Test-Path -LiteralPath $missPath -PathType Leaf) {
-            $miss = Get-Item -LiteralPath $missPath
-            if ($miss.Length -lt 32 -or $miss.LastWriteTimeUtc -lt $source.LastWriteTimeUtc -or
-                ($latestInclude -and $miss.LastWriteTimeUtc -lt $latestInclude.LastWriteTimeUtc)) {
-                throw "Shader output '$missPath' is incomplete or stale. Rebuild before packaging."
-            }
-            $miss
+            $shaderFiles[$missName] = Get-ShaderOutput $source $missName
         }
     }
 }
@@ -312,15 +369,19 @@ $shaderFiles = foreach ($source in $sources) {
 $package = 'vodka-win64'
 $zipName = "$package.zip"
 $setupName = 'VODKA-Setup.exe'
+$linuxName = 'vodka-linux-x86_64.tar.gz'
 $dist = Join-Path $repo 'dist'
 $release = Join-Path $dist $package
 $stage = Join-Path $dist ('.release-' + [guid]::NewGuid().ToString('N') + '.part')
 $payload = Join-Path $stage $package
 $backup = Join-Path $stage 'previous'
-$makensis = if (-not $SkipInstaller) { Find-Makensis } else { $null }
 
 $rootFiles = @('vodka.exe', 'vodka-launcher.exe', 'LICENSE', 'README.md', 'CREDITS.md', 'CHANGELOG.md', 'Run-Pascal.cmd', 'Install.cmd', 'd3d12.dll', 'ambient-live.txt', 'ambient-live-defaut.txt')
 $copies = [ordered]@{
+    'linux/run.sh' = 'linux\run.sh'
+    'linux/setup.sh' = 'linux\setup.sh'
+    'linux/common.sh' = 'linux\common.sh'
+    'linux/README.md' = 'linux\README.md'
     'LICENSE' = 'LICENSE'
     'README.md' = 'README.md'
     'CREDITS.md' = 'CREDITS.md'
@@ -372,7 +433,7 @@ if (Test-Path -LiteralPath $release) {
     $allowed = @{}
     foreach ($name in $copies.Keys) { $allowed[$name] = $true }
     foreach ($name in $rootFiles) { $allowed[$name] = $true }
-    foreach ($shader in $shaderFiles) { $allowed["shader-replace/$($shader.Name)"] = $true }
+    foreach ($name in $shaderFiles.Keys) { $allowed["shader-replace/$name"] = $true }
     foreach ($item in Get-ChildItem -LiteralPath $release -Recurse -Force) {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw "Move '$($item.FullName)' out of the release folder before rebuilding."
@@ -396,15 +457,18 @@ try {
         Copy-Item -LiteralPath (Join-Path $repo $copies[$name]) -Destination $dest
     }
     New-Item -ItemType Directory -Path (Join-Path $payload 'shader-replace') -Force | Out-Null
-    foreach ($shader in $shaderFiles) {
-        Copy-Item -LiteralPath $shader.FullName -Destination (Join-Path $payload 'shader-replace')
+    if ($shaderFiles.Contains("nvidia-od/$shadowName")) {
+        New-Item -ItemType Directory -Path (Join-Path $payload 'shader-replace\nvidia-od') | Out-Null
+    }
+    foreach ($name in $shaderFiles.Keys) {
+        Copy-Item -LiteralPath $shaderFiles[$name].FullName -Destination (Join-Path $payload "shader-replace/$name")
     }
 
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = Join-Path $stage $zipName
     $entryNames = @('vodka.exe', 'vodka-launcher.exe') + @($copies.Keys) +
-        @($shaderFiles | ForEach-Object { "shader-replace/$($_.Name)" })
+        @($shaderFiles.Keys | ForEach-Object { "shader-replace/$_" })
     $archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($entryName in $entryNames) {
@@ -450,6 +514,9 @@ try {
             }
             'Delete "$INSTDIR\' + $entryName.Replace('/', '\') + '"'
         }
+        if ($shaderFiles.Contains("nvidia-od/$shadowName")) {
+            $deletes += 'RMDir "$INSTDIR\shader-replace\nvidia-od"'
+        }
         Set-Content -LiteralPath $uninstallFiles -Value $deletes -Encoding ascii
         Invoke-Build $repo @{} {
             & $makensis /V2 "/DVERSION=$version" "/DPAYLOAD=$payload" "/DICON=$icon" "/DOUTFILE=$setup" "/DUNINSTALL_FILES=$uninstallFiles" $nsi
@@ -461,6 +528,17 @@ try {
         $sumLines.Add("$setupHash  $setupName")
     }
 
+    if ($WithLinux) {
+        $linuxArchive = Join-Path $stage $linuxName
+        Invoke-Build $repo @{} {
+            & $python.Source -B $linuxPackager $payload $linuxArchive --native $LinuxLauncher --sha256 $LinuxLauncherSha256 --commit $commit --version $version --build-id $buildId
+        }
+        if (-not (Test-Path -LiteralPath $linuxArchive -PathType Leaf) -or (Get-Item -LiteralPath $linuxArchive).Length -eq 0) {
+            throw "Linux archive '$linuxArchive' is missing or empty."
+        }
+        $linuxHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $linuxArchive).Hash.ToLowerInvariant()
+        $sumLines.Add("$linuxHash  $linuxName")
+    }
     $sums = Join-Path $stage 'SHA256SUMS.txt'
     Set-Content -LiteralPath $sums -Value $sumLines -Encoding ascii
 
@@ -469,6 +547,7 @@ try {
         # A locked old installer must stop a portable-only release before the new
         # folder or zip appears. File.Delete is a no-op when no installer exists.
         if ($SkipInstaller) { [IO.File]::Delete((Join-Path $dist $setupName)) }
+        if (-not $WithLinux) { [IO.File]::Delete((Join-Path $dist $linuxName)) }
         [IO.Directory]::Move($payload, $release)
     } catch {
         if (Test-Path -LiteralPath $backup) { [IO.Directory]::Move($backup, $release) }
@@ -477,6 +556,9 @@ try {
     Move-Item -LiteralPath $zip -Destination (Join-Path $dist $zipName) -Force
     if ($setup) {
         Move-Item -LiteralPath $setup -Destination (Join-Path $dist $setupName) -Force
+    }
+    if ($WithLinux) {
+        Move-Item -LiteralPath $linuxArchive -Destination (Join-Path $dist $linuxName) -Force
     }
     Move-Item -LiteralPath $sums -Destination (Join-Path $dist 'SHA256SUMS.txt') -Force
 } finally {
@@ -492,4 +574,5 @@ try {
 }
 
 $installerNote = if ($makensis) { ", $(Join-Path $dist $setupName)" } else { '' }
-Write-Host "Wrote $(Join-Path $dist $zipName)$installerNote and SHA256SUMS.txt: v$version, build $buildId ($(@($shaderFiles).Count) shader files)."
+$linuxNote = if ($WithLinux) { ", $(Join-Path $dist $linuxName)" } else { '' }
+Write-Host "Wrote $(Join-Path $dist $zipName)$installerNote$linuxNote and SHA256SUMS.txt: v$version, build $buildId ($($shaderFiles.Count) shader files)."

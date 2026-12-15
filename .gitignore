@@ -38,3 +38,9 @@ node_modules/
 /saves/
 /storage/
 game-path.txt
+
+# Private developer captures include game-derived data.
+*.vkr
+*.vkt
+*.vkt.*.partial
+/replay-output/

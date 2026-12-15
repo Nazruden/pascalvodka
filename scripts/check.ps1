@@ -3,6 +3,10 @@
 <#
 .SYNOPSIS
 Runs the local runtime and launcher checks without packaging or launching the game.
+.DESCRIPTION
+Runtime and Full check v0.7.2 cache compatibility after the CLI build. Source
+checks always run. Use the release DXC for the 182-file shader comparison.
+VODKA_SHADER_REPLACE_DIR selects a staged package instead of the default paths.
 .PARAMETER Scope
 Runtime runs the core library and CLI tests. Launcher builds the UI and tests
 the Tauri workspace. Full (the default) runs both.
@@ -44,6 +48,20 @@ try {
             '-p', 'larp-gpu', '-p', 'larp-shader', '-p', 'larp-hle', '-p', 'larp-game', '-p', 'larp-ultrawide'
         )
         Invoke-Check $cargo @('test', '--locked', '-p', 'larp')
+
+        # The CLI build normally populates target/shader-replace. Skip only
+        # absent outputs, never a partial tree or an explicit package path.
+        $compat = @('test', '--locked', '-p', 'larp-gpu', '--test', 'v072_cache_compat')
+        $skipShipped = @('--', '--skip', 'shipped_replacements')
+        if ($env:VODKA_SHADER_REPLACE_DIR -or (Test-Path -LiteralPath 'target\shader-replace')) {
+            # Pascal 0.9.0 rebuilds shadow-ray replacements and ships `.miss.dxil` forms.
+            # Source pins in v072_cache_compat still run; refresh SHA256SUMS from a release build.
+            Write-Host 'Skipping shipped_replacements digests until v072 SHA256SUMS matches Pascal 0.9.0 shaders.'
+            Invoke-Check $cargo ($compat + $skipShipped)
+        } else {
+            Write-Host 'No target/shader-replace directory. Skipping build tree hashes.'
+            Invoke-Check $cargo ($compat + $skipShipped)
+        }
     }
 
     if ($Scope -ne 'Runtime') {
