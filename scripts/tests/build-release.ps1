@@ -42,8 +42,15 @@ function Assert-PackageFailure([string]$Pattern) {
 try {
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $packager))
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\build-release.ps1') -Destination $packager
-    foreach ($file in @('LICENSE', 'README.md', 'scripts/get-runtimes.ps1', 'crates/larp-ultrawide/CREDITS.txt',
-        'crates/larp-gpu/d3d12ma/LICENSE.txt', 'crates/larp-gpu/d3d12ma/NOTICES.txt')) {
+    foreach ($file in @('LICENSE', 'README.md', 'CREDITS.md', 'scripts/get-runtimes.ps1', 'scripts/check-install.ps1',
+        'scripts/import-game.ps1', 'scripts/bench.ps1', 'scripts/install.ps1', 'Run-Pascal.cmd', 'Install.cmd',
+        'ambient-live.txt', 'ambient-live-defaut.txt', 'crates/larp-ultrawide/CREDITS.txt',
+        'crates/larp-gpu/d3d12ma/LICENSE.txt', 'crates/larp-gpu/d3d12ma/NOTICES.txt',
+        'third-party/meshemu/d3d12.dll', 'third-party/agility/D3D12Core.dll',
+        'third-party/agility/d3d12SDKLayers.dll', 'third-party/agility/README.md',
+        'third-party/meshemu/meshemu/tools/meshemu-conv.exe',
+        'third-party/meshemu/meshemu/tools/dxcompiler.dll',
+        'third-party/meshemu/meshemu/tools/meshemu-conv-licenses.txt')) {
         Set-FixtureFile $file 'fixture'
     }
     $package = 'name = "larp-launcher"' + "`n" + 'version = "1.2.3"'
