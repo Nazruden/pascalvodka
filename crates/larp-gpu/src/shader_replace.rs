@@ -855,8 +855,8 @@ fn read(dir: &Path, bundled: bool) -> Result<Replacements, String> {
                 if !files.contains_key(&key) {
                     return Err(format!("a miss form with no usable {}.{}.dxil beside it", key.0, key.1));
                 }
-                let (bytes, digest_set, bindings) = container(&path, stage, kind)?;
-                if bindings.iter().any(|b| b.structure) {
+                let (bytes, digest_set, bindings) = container(&path, stage, kind, bundled)?;
+                if bindings.iter().any(|b| b.structure()) {
                     return Err("a miss form that binds a structure".to_owned());
                 }
                 files.get_mut(&key).expect("checked above").miss =
@@ -1232,7 +1232,7 @@ fn load_file(path: &Path, bundled: bool) -> Result<(ReplacementKey, File), Strin
             "not named <16 lower-case hex digits>.<vertex|pixel|compute|mesh>.dxil (or .views, a declaration)".to_owned()
         );
     };
-    let (bytes, digest_set, bindings) = container(path, stage, kind)?;
+    let (bytes, digest_set, bindings) = container(path, stage, kind, bundled)?;
     let file = File {
         path: path.to_owned(),
         bytes,
@@ -1254,7 +1254,7 @@ fn load_file(path: &Path, bundled: bool) -> Result<(ReplacementKey, File), Strin
 
 /// A container of the folder, checked: its bytes (the digest set when the
 /// file's was wrong), whether it was set, and the resources it binds.
-fn container(path: &Path, stage: &str, kind: ShaderKind) -> Result<(Vec<u8>, bool, Vec<Binding>), String> {
+fn container(path: &Path, stage: &str, kind: ShaderKind, bundled: bool) -> Result<(Vec<u8>, bool, Vec<Binding>), String> {
     let mut bytes = std::fs::read(path).map_err(|e| format!("unreadable: {e}"))?;
     let c = Container::parse(&bytes).map_err(|e| format!("its container does not parse ({e})"))?;
     if c.size != bytes.len() {

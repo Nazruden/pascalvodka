@@ -16443,13 +16443,15 @@ impl Host {
             // planes drawn, a saved frame is read from the picture.
             let drawn = !over.is_empty();
             let mut state = D3D12_RESOURCE_STATE_PRESENT;
+            let mut unread = Vec::new();
             let to = |state: &mut D3D12_RESOURCE_STATES, next: D3D12_RESOURCE_STATES| {
                 list.ResourceBarrier(&[transition(&back, *state, next)]);
                 *state = next;
             };
             if exposure {
                 let access = crate::barriers::ACCESS_SHADER_RESOURCE;
-                let (mut read, mut unread) = crate::barriers::bracket(shown, access);
+                let (mut read, mut restore) = crate::barriers::bracket(shown, access);
+                unread = restore;
                 for plane in &over {
                     let (there, from) = crate::barriers::bracket(plane.0, crate::barriers::ACCESS_SHADER_RESOURCE);
                     read.extend(there);
@@ -16494,7 +16496,8 @@ impl Host {
                     None
                 };
                 let copy_src = sl_warped.as_ref().or(direct_warped.as_ref()).unwrap_or(texture);
-                let (mut read, mut unread) = crate::barriers::bracket(shown, crate::barriers::ACCESS_COPY_SOURCE);
+                let (mut read, mut restore) = crate::barriers::bracket(shown, crate::barriers::ACCESS_COPY_SOURCE);
+                unread = restore;
                 for plane in &over {
                     let (there, from) = crate::barriers::bracket(plane.0, crate::barriers::ACCESS_SHADER_RESOURCE);
                     read.extend(there);

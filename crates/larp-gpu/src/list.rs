@@ -203,9 +203,8 @@ fn corner_ends(this: This) {
     if this.is_null() {
         return;
     }
-    // SAFETY: the title passes one of our lists; no caller holds its state.
-    let state = unsafe { &(*this.cast::<List>()).state };
-    state.lock().unwrap_or_else(|e| e.into_inner()).corner_close();
+    let mut list = locked_recording(this);
+    list.state.corner_close();
 }
 
 /// The submission of `lists` has run: each gives its descriptor tables'
