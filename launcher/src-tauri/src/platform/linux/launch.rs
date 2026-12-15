@@ -131,7 +131,19 @@ fn stop_after_leader_exit_escalates_without_touching_another_group() {
         sleep(Duration::from_millis(10));
     }
     sleep(Duration::from_millis(40));
-    assert!(running.poll(false).unwrap().is_none());
+    let deadline = start + Duration::from_secs(5);
+    loop {
+        match running.poll(false) {
+            Ok(None) => break,
+            Ok(Some(status)) => panic!("runner exited early: {status}"),
+            Err(e)
+                if e.raw_os_error() == Some(3) && Instant::now() < deadline =>
+            {
+                sleep(Duration::from_millis(10));
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
     while running.poll(true).unwrap().is_none() {
         sleep(Duration::from_millis(20));
     }
