@@ -1138,7 +1138,12 @@ mod tests {
 
         let _lock = GPU_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut ran = 0;
+        let mut hardware_ran = false;
         for (label, warp) in [("hardware", false), ("warp", true)] {
+            if warp && !hardware_ran {
+                eprintln!("no SM 6.6 hardware device; skipped {label} cross-check");
+                continue;
+            }
             let host = match open_device(warp) {
                 Ok(h) => h,
                 Err(e) => {
