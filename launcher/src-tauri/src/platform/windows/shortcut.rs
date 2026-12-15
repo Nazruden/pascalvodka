@@ -87,7 +87,8 @@ fn inspect_file(file: &File, exe: &Path) -> Result<Option<Entry>> {
             link.GetArguments(&mut args)?;
             link.GetDescription(&mut description)?;
         }
-        if !same_path(Path::new(&string(&target)), exe) {
+        let target_path = string(&target);
+        if !same_path(Path::new(&target_path), exe) {
             return Ok(None);
         }
         let args = string(&args);
@@ -106,12 +107,13 @@ fn inspect_file(file: &File, exe: &Path) -> Result<Option<Entry>> {
             link.GetWorkingDirectory(&mut folder)?;
             link.GetIconLocation(&mut icon, &mut index)?;
             let flags = link.cast::<IShellLinkDataList>()?.GetFlags()?;
-            let folder = Path::new(&string(&folder));
-            Ok((same_path(Path::new(&string(&icon)), exe)
+            let working_dir = string(&folder);
+            let icon_target = string(&icon);
+            Ok((same_path(Path::new(&icon_target), exe)
                 && index == 0
-                && exe
-                    .parent()
-                    .is_some_and(|parent| same_path(folder, parent))
+                && exe.parent().is_some_and(|parent| {
+                    same_path(Path::new(&working_dir), parent)
+                })
                 && link.GetHotkey()? == 0
                 && link.GetShowCmd()? == SW_SHOWNORMAL
                 && flags & SLDF_RUNAS_USER.0 as u32 == 0)
