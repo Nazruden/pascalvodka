@@ -134,7 +134,11 @@ mod tests {
 
     fn fixture() -> (tempfile::TempDir, PathBuf) {
         let desktop = tempfile::tempdir().unwrap();
-        let exe = desktop.path().join("vodka-launcher.exe");
+        let exe = desktop
+            .path()
+            .join("Portable VODKA 日本語")
+            .join("vodka-launcher.exe");
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
         fs::write(&exe, b"fixture").unwrap();
         (desktop, exe)
     }
