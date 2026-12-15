@@ -322,9 +322,10 @@ mod tests {
     #[test]
     fn missing_or_null_title_and_notes_use_the_release_tag() {
         for nullable in [false, true] {
+            let page = Source::GitHub.page();
             let mut json = serde_json::json!({
                 "tag_name":"v0.5.0", "draft":false, "prerelease":false,
-                "html_url":"https://github.com/skuza-oss/vodka/releases/tag/v0.5.0"
+                "html_url": format!("{page}/tag/v0.5.0")
             });
             if nullable {
                 json["name"] = serde_json::Value::Null;

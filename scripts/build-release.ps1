@@ -294,20 +294,17 @@ Assert-BuildId 'vodka-launcher.exe' ([IO.File]::ReadAllBytes($launcherExe)) $bui
 # build.rs writes shader output below the checkout, independent of CARGO_TARGET_DIR.
 $shaderSource = Join-Path $repo 'shaders\replace'
 $shaderOutput = Join-Path $repo 'target\shader-replace'
-# Exclude shaders listed in RETIRED (crates/larp-gpu/src/shader_replace.rs) so clean installs
-# do not ship unused graphics-stage replacements or log "is retired" lines on boot (#227).
-$shaderReplaceRs = Get-Content -Raw -LiteralPath (Join-Path $repo 'crates\larp-gpu\src\shader_replace.rs')
-# Upstream moved the list into an included file; read it there when it is.
-$retiredFile = Join-Path $repo 'crates\larp-gpu\src\retired_shaders.rs'
-if (Test-Path $retiredFile) { $shaderReplaceRs = Get-Content -Raw $retiredFile }
+# Exclude shaders listed in RETIRED (crates/larp-gpu/src/retired_shaders.rs) so clean installs
+# do not ship retired replacements or log "is retired" lines on boot (#227).
+$shaderReplaceRs = Get-Content -Raw -LiteralPath (Join-Path $repo 'crates\larp-gpu\src\retired_shaders.rs')
 # Fail closed if the Rust format changes, even if some entries still look valid.
 $retiredBlocks = [regex]::Matches(($shaderReplaceRs -replace '(?m)//.*$', ''),
     '(?ms)^[ \t]*const RETIRED:\s*&\[&str\]\s*=\s*&\[(.*?)\];')
-if ($retiredBlocks.Count -ne 1) { throw 'Expected one RETIRED shader list in shader_replace.rs.' }
+if ($retiredBlocks.Count -ne 1) { throw 'Expected one RETIRED shader list in retired_shaders.rs.' }
 $retiredBlock = $retiredBlocks[0].Groups[1].Value.Trim() -replace ',$', ''
 $retiredShaders = foreach ($entry in $retiredBlock.Split(',')) {
     if ($entry.Trim() -cnotmatch '^"([0-9a-f]{16}\.(?:compute|pixel|vertex|mesh))"$') {
-        throw "Invalid or empty RETIRED shader entry in shader_replace.rs: '$entry'."
+        throw "Invalid or empty RETIRED shader entry in retired_shaders.rs: '$entry'."
     }
     $Matches[1]
 }
