@@ -6,7 +6,7 @@ use serde_json::{json, to_value};
 fn windows_catalog_is_ordered_and_lookup_accepts_only_exact_package_ids() {
     let expected = [
         ("agility", "D3D12", "archive", "D3D12Core.dll LICENSE.txt"),
-        ("sdl", "", "archive", "SDL3.dll sdl3-license.txt"),
+        ("sdl", "", "archive", "SDL3.dll LICENSE.txt"),
         ("dlss", "dlss", "files", "nvngx_dlss.dll"),
         ("dlss-rr", "dlss", "files", "nvngx_dlssd.dll"),
         ("dlss-latewarp", "dlss", "files", "nvngx_latewarp.dll"),
