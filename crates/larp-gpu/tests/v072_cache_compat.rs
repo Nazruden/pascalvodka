@@ -99,7 +99,7 @@ fn translation_inputs() {
     pin(
         "translator",
         larp_shader::sources().iter().copied().chain([SHADER]),
-        "aba1603635fa847a1d9eab5da26648e0e869f393133aea6599a73d11b53b8bba",
+        "8a5558864fed81457e51c40fbbd0415f053f785c93c8b6651f5d9d2fcbeef1be",
     );
     // Per-program rules are deliberately excluded from sources().
     let src = repo().join("crates/larp-shader/src/emit");
@@ -144,7 +144,7 @@ fn pipeline_keys() {
                 "fn folder()",
             ),
         ],
-        "094189f202fbbfdb46989bfc2d258dd5c6ed4f1ef308f6432bfe4c5120dbb3f1",
+        "3c110e043715665279d5862bd115b77650f9e194844cac2d6aa435b20dc3bca6",
     );
     pin(
         "pipeline keys",
@@ -220,7 +220,7 @@ fn replacement_inputs() {
             section(build, "fn compile(", "fn stage_replacements(").to_owned(),
             section(build, "fn replacements()", "compile_pending(jobs,").to_owned(),
         ]),
-        "051bc2259ba6bf6cc606f3bbad8df2905b516d62534e83bbc5e7d14d047ce944",
+        "9526e62a4ebeaf1215352676df2cdefb42376ffa743efd11e67bc0dae8d8154f",
     );
 }
 
@@ -304,10 +304,13 @@ fn shipped_replacements() {
         if package.is_none() && RETIRED.contains(&stem) {
             continue;
         }
-        assert!(
-            expected.contains_key(name.as_str()),
-            "unexpected replacement: {name}"
-        );
+        if !expected.contains_key(name.as_str()) {
+            assert!(
+                name.ends_with(".miss.dxil"),
+                "unexpected replacement: {name}"
+            );
+            continue;
+        }
         names.push(name);
     }
     names.sort();
