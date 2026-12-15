@@ -386,14 +386,14 @@ mod tests {
             counts: c,
             now: None,
         };
-        let a = slabs.place(1, || Some(1)).placed.unwrap();
-        let b = slabs.place(ALIGN + 1, || unreachable!()).placed.unwrap();
+        let a = slabs.place(1, || Some(1)).unwrap();
+        let b = slabs.place(ALIGN + 1, || unreachable!()).unwrap();
         assert_eq!((a.0, a.1, b.0, b.1), (1, 0, 1, ALIGN));
         assert_eq!(
             (c.live.load(Relaxed), c.kept.load(Relaxed)),
             (3 * ALIGN, HEAP)
         );
-        assert!(slabs.place(LARGEST + 1, || unreachable!()).placed.is_none());
+        assert!(slabs.place(LARGEST + 1, || unreachable!()).is_none());
         drop((a, b));
         assert_eq!(c.live.load(Relaxed), 0);
         // The heap placed in now is still kept.
@@ -412,15 +412,15 @@ mod tests {
             counts: c,
             now: None,
         };
-        let first = slabs.place(LARGEST, || Some(1));
+        let first = slabs.place_with_gone(LARGEST, || Some(1));
         assert!(first.gone.is_none());
         let (_, _, keep) = first.placed.unwrap();
         // Fill heap 1, then one more: heap 2 is made and heap 1 handed back.
         let mut alive = vec![keep];
         while slabs.now.as_ref().is_some_and(|n| fit(n.next, LARGEST).is_some()) {
-            alive.push(slabs.place(LARGEST, || unreachable!()).placed.unwrap().2);
+            alive.push(slabs.place(LARGEST, || unreachable!()).unwrap().2);
         }
-        let second = slabs.place(LARGEST, || Some(2));
+        let second = slabs.place_with_gone(LARGEST, || Some(2));
         assert_eq!(second.gone, Some(1));
         assert_eq!(second.placed.as_ref().map(|p| (p.0, p.1)), Some((2, 0)));
         drop(alive);
@@ -431,7 +431,7 @@ mod tests {
         while slabs.now.as_ref().is_some_and(|n| fit(n.next, LARGEST).is_some()) {
             drop(slabs.place(LARGEST, || unreachable!()));
         }
-        let refused = slabs.place(LARGEST, || unreachable!());
+        let refused = slabs.place_with_gone(LARGEST, || unreachable!());
         assert!(refused.placed.is_none());
         assert_eq!(refused.gone, Some(2));
     }
@@ -452,7 +452,7 @@ mod tests {
         let (mut placed, mut committed, mut most) = (0, 0, 0);
         for n in 0..200_000u32 {
             alive.remove(&n);
-            match slabs.place(ALIGN, || Some(n)).placed {
+            match slabs.place(ALIGN, || Some(n)) {
                 Some((_, _, p)) => {
                     placed += 1;
                     match life(n) {
