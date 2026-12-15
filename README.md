@@ -13,7 +13,7 @@ All documentation in this repository is **English only**.
 - **VODKA** — the base fork, by skuza and contributors: [skuza-oss/vodka](https://github.com/skuza-oss/vodka)
 - **pascal-gtx10** — the GTX 10 pack this fork ports, by cicicitroen and contributors: [cicicitroen/pascal-gtx10](https://github.com/cicicitroen/pascal-gtx10)
 - **larp** — the Xbox Series compatibility layer both are built on: [larpcity/larp](https://github.com/larpcity/larp)
-- **Current base** - VODKA **v0.7.0** (PascalVODKA 0.8.2). See [CHANGELOG.md](CHANGELOG.md) for what was taken and what was kept.
+- **Current base** — VODKA **v0.7.5** (PascalVODKA 0.9.0). See [CHANGELOG.md](CHANGELOG.md) for what was taken and what was kept.
 - **Tracking upstream** — remotes, branches, merge steps and conflict hotspots: [UPSTREAM.md](UPSTREAM.md)
 
 ## What this fork adds
@@ -43,10 +43,10 @@ Conditions: tuned `settings.ini`, full textures, shadows on, effects high, rende
 
 ## Requirements
 
-- **An NVIDIA GTX 10 (Pascal) card** is the target. Tested here on a **GTX 1080 Ti**; the pack reports a GTX 1080, GTX 1070 Ti and GTX 1070 working, with 6 GB of VRAM or more. RTX cards also work and keep VODKA's own DLSS/Streamline features. AMD and Intel cards are not supported: AMD cards often crash in the driver's shader compiler. On AMD, use [LarpCity's AMD build](https://github.com/larpcity/larp/releases).
+- **An NVIDIA GTX 10 (Pascal) card** is the target. Tested here on a **GTX 1080 Ti**; the pack reports a GTX 1080, GTX 1070 Ti and GTX 1070 working, with 6 GB of VRAM or more. RTX cards also work and keep VODKA's own DLSS/Streamline features (including optional **Reflex 2 Frame Warp** when the GPU and runtimes support it). AMD and Intel cards are not supported here: AMD cards often crash in the driver's shader compiler. On AMD, use upstream VODKA's experimental Radeon path or [LarpCity's AMD build](https://github.com/larpcity/larp/releases).
 - **Windows 10 1909 or newer** x64 and an x86-64-v3 CPU with AVX2. The layer needs D3D12 enhanced barriers (`D3D12_OPTIONS12`) and `ID3D12Device10`: the package ships the **Agility SDK 1.620.2** in `D3D12\` for that, which is what makes older Windows work. On Windows 11 24H2+ you can also use the system runtime with `LARP_AGILITY=0`. Without either, the layer makes no device (`no D3D12 device; command lists will not run ... 0x887A0004`).
-- A Direct3D 12 GPU and driver with Shader Model 6.6, Resource Binding Tier 3 for direct descriptor indexing, and support for 32-lane waves. Hardware ray tracing requires DXR. The benchmark below used an RTX 3070 and the Series S preset. Other GPUs, drivers, and the Series X preset may behave differently. [Direct3D 12 descriptor indexing requirements](https://microsoft.github.io/DirectX-Specs/d3d/HLSL_SM_6_6_DynamicResources.html#device-capability).
-- The package carries **Microsoft's Agility SDK 1.620.2** in `D3D12\`, which is what provides the enhanced barriers the layer needs on Windows 10 and older Windows 11. Verified on a GTX 1080 Ti (device made, world entered, no removal); the pack's "Agility crashes GTX 10 at world entry" note predates 1.620.2. On Windows 11 24H2+ you can set `LARP_AGILITY=0` to use the system runtime instead. The downloader also offers DLSS, FidelityFX, Streamline and SDL3 for the features you use.
+- A Direct3D 12 GPU and driver with Shader Model 6.6, Resource Binding Tier 3 for direct descriptor indexing, and support for 32-lane waves. On Pascal, hardware ray tracing is not used: the fork substitutes misses or software walks instead. Other GPUs, drivers, and the Series X preset may behave differently. [Direct3D 12 descriptor indexing requirements](https://microsoft.github.io/DirectX-Specs/d3d/HLSL_SM_6_6_DynamicResources.html#device-capability).
+- The package carries **Microsoft's Agility SDK 1.620.2** in `D3D12\`, which is what provides the enhanced barriers the layer needs on Windows 10 and older Windows 11. Verified on a GTX 1080 Ti (device made, world entered, no removal); the pack's "Agility crashes GTX 10 at world entry" note predates 1.620.2. On Windows 11 24H2+ you can set `LARP_AGILITY=0` to use the system runtime instead. The downloader also offers DLSS, FidelityFX, Streamline, Reflex 2 Frame Warp, and SDL3 for the features you use.
 
 The release already carries **`d3d12.dll`** beside `vodka.exe`, the mesh-shader proxy from the pascal-gtx10 pack (with its `meshemu\` folder: skip lists and the converter it runs). On a GTX 10 card it is required: it converts the title's mesh draws into vertex draws, and without it those draws are dropped. You still fetch the FidelityFX runtime (FSR) yourself with `scripts\get-runtimes.ps1 -Components FSR`.
 
@@ -95,7 +95,15 @@ Pipelines compile once (a few minutes, a counter at the top of the screen). Ever
 `Install.cmd` offers to precompile them during setup, so the first launch is instant — it takes 10–30 minutes once and can be skipped with `n`, or run later with `.\scripts\install.ps1 -Precompile`. If something looks wrong, run `.\scripts\check-install.ps1` first; it is the same check `Install.cmd` runs.
 ### GUI launcher
 
-Keep `vodka-launcher.exe` beside `vodka.exe` and open it. Point it to your game folder, install the verified runtimes (including NVIDIA Streamline and built-in **MFG-Unlocker** for RTX 20/30/40 DLSS Frame Generation), customize your theme in **Settings → Game & Paths** (synced live to the in-game `F9` performance HUD, `F10` menu, and Compiling Pipelines banner via `LARP_OVERLAY_THEME`), remap controls in **Settings → Keybinds**, adjust your quick graphics settings on the Play screen, and hit **Play**. Settings auto-save directly to `settings.ini` and the launcher config, and the launcher automatically checks GitHub Releases for SHA-256-verified updates. The launcher uses Microsoft Edge WebView2.
+Keep `vodka-launcher.exe` beside `vodka.exe`. Start on **Play**, choose your game folder and install the recommended files under **Runtimes** (FSR for GTX 10; DLSS, Streamline, and **Reflex 2 Frame Warp** on RTX when you want those features). Use **Repair** for files that fail verification. Set graphics options on **Play** (including **Reflex 2 Frame Warp** and reach when your GPU supports them) and remap keys in **Settings → Controls**. Customize your theme in **Settings → Game & Paths** (synced live to the in-game `F9` HUD, `F10` menu, and pipeline banner via `LARP_OVERLAY_THEME`). Changes save automatically to `settings.ini` and the launcher config. The launcher checks GitHub Releases for SHA-256-verified updates. If the launcher reports a missing Microsoft Edge WebView2 Runtime, install or repair the Evergreen Runtime and reopen it. The `vodka.exe` command line works without WebView2.
+
+To watch the opening videos, turn off **Settings → Game & Paths → Skip Intro Movies** before starting the game.
+
+**Go back to an older version** in **Settings → Game & Paths → Previous versions**. Select an eligible stable release from v0.4.15 onward, then confirm **Install and restart**. Game files, saves and caches stay in place. Use **Check updates** to return to the latest release.
+
+### First-person camera
+
+First-person FOV requires the supported 1.0.2.1 game executable. Open **Settings → Graphics → First-person FOV** or use **F10 → Picture** in the game. Select **Default** to keep the original camera, or choose 70° to 120°. **F7** switches camera mode on supported builds.
 
 ### Command line
 
@@ -126,6 +134,10 @@ frame_generation = 3x
 `LARP_FRAME_RATE` pins the rendered rate (for example `20`) so the generated frames land evenly; `LARP_FG_TURN_RESET=8` shows the real frame when the camera turns more than 8 degrees between two real frames. The pack's ambient light stand-in is tuned live in `ambient-live.txt`; `GTX10_OMBRES=far` skips distant cascade shadow draws. `LARP_AGILITY=0` is only for a folder that has an Agility SDK `D3D12\` in it.
 
 On a card without ray tracing (every GTX 10) the layer makes the substituted ray-tracing sites miss by itself, so their passes still run and the ambient stand-in covers what the misses leave. The local-light shadow passes, which have no translation, use the `.miss.dxil` files in `shader-replace\` for the same result; keep them when you update. If night scenes go black around lights, check the log for `passed over` warnings: a missing miss form drops its pass. Keep `ambient-live.txt` at its shipped values (`ambient=6`, `night=0.05`): raising them only hides a missing pass and washes out the day. `LARP_SOFT_RT=1` instead keeps each program's BVH walk and traces it on the shader cores — the real lighting, at a large cost. Pair it with 1280x720 FSR performance, an empty `LARP_SHADER_REPLACE` folder and a cleared `cache\shaders`.
+
+### DLSS 5 Neural Rendering
+
+Neural Rendering is experimental and off by default. It requires native Windows, an active upscaler and a current NVIDIA driver. Use **Get Runtimes** to install the model. GeForce RTX 50 and recognized RTX PRO Blackwell workstation and laptop GPUs require a signed NVIDIA model and confirmation from NGX. GeForce RTX 20/30/40 and recognized RTX A-series and RTX Ada workstation and laptop GPUs prefer the signed model and can use the SHA-256-verified openNR fallback with driver 610.88 or newer. A model number alone, such as RTX 5000, does not identify the architecture.
 
 ### Native DLSS Frame Generation on RTX 20/30/40/50 (Built-in MFG-Unlocker)
 
@@ -243,7 +255,9 @@ Optional environment variables for troubleshooting are listed below. Restart the
 | --- | --- |
 | `LARP_HITCH_MS=100` | Log frames of 100 ms or longer. Set to `0` to disable these reports. |
 | `LARP_THIN_PRIORITY=normal` | Restore the previous translator thread priority and Windows power policy. |
+| `LARP_THIN_PRIORITY=normal-unthrottled` | Keep translator threads at normal priority while requesting the same Windows power policy as the default demand mode. Use this to test priority inheritance separately from power throttling. |
 | `LARP_BG_ECORES=0` | Disable background efficiency-core placement on hybrid CPUs. |
+| `LARP_ADAPTIVE_MIP_LIMITS=1` | Experimental. Allow up to four times as many texture requests per frame after two slow frames. Keeps the game's page budget and returns to normal under RAM or VRAM pressure. Off by default. |
 | `LARP_IN_WORLD_PIPELINE_WORKERS=2` | Limit pipeline workers after startup to two, capped by the startup worker count. |
 | `LARP_LAZY_PIPELINES=1` | Skip replay of the full pipeline list. Compute, bake, cull and previously used graphics pipelines still load at startup. Leave Lazy Pipeline Compilation off for the smoothest first visit to a scene. |
 | `LARP_PIPELINE_BANNER=startup` | Show compilation progress only during startup. The launcher's hide option still takes precedence. |
@@ -307,6 +321,14 @@ VODKA is licensed under **GPL-3.0-or-later**. Third-party source retains its ups
 
 - **VIctory**, by Marvisak and contributors, provides the original Xbox Series compatibility layer. [VIctory](https://github.com/Marvisak/VIctory).
 - **XCL**, by ivall and contributors, served as a reference for title behavior. The resulting fixes were written in VIctory's code. [XCL](https://github.com/ivall/xcl).
+- **[@frizzynero](https://github.com/nerofrizzy)** (GitHub nerofrizzy) contributed the ideas and implementation behind the shader cache write fallback and opt-in sun-shadow tile packing adapted from [Whiskey v0.1.1](https://github.com/nerofrizzy/Whiskey/releases/tag/v0.1.1).
+- **[oVolkra](https://github.com/skuza-oss/vodka/pull/991)** corrected the layout of 3D texture mip levels across depth blocks in VODKA and [LarpCity](https://github.com/larpcity/larp/pull/4123).
+- **[wh0am-i](https://github.com/skuza-oss/vodka/pull/1314)** contributed the design for retaining warm pipeline lists across configurations.
+- **[borxR](https://github.com/skuza-oss/vodka/pull/1324)** contributed save read size checks.
+- **[YCX81](https://github.com/skuza-oss/vodka/pull/1327)** contributed launcher diagnostics for fatal missing imports.
+- **[CreativeNa](https://github.com/skuza-oss/vodka/issues/1323)** reported a compiler compatibility problem in two replacement shaders.
+- **[VGLALALA](https://github.com/VGLALALA/vodka-rdna/pull/63)** identified five pixel shaders for the optional Radeon discard workaround.
+- **[geektechniquestudios](https://github.com/larpcity/larp/pull/2998)** developed the fog tile bounds fix, ported to VODKA by **[rinsrevenge](https://github.com/skuza-oss/vodka/pull/404)**.
 - **Darner**, by TrustNo1 and contributors, provided mouse and keyboard bindings, 1:1 mouse look, map and menu hooks, and post-processing shader/hook strips (`depth_of_field`, `vignette`, `aim_vignette`, `dark_edges`, originally by way of VIda and ZiZc3's VI-Patch) ported from `v2026.12.04.01`. Darner also provided the benchmark baseline. [Darner](https://git.gtahub.st/TrustNo1/Darner).
 - **larp (CNF build)** and its contributors provided the direct source base for this fork. [CNF-larp-GTA-6](https://github.com/roystonfernz21/CNF-larp-GTA-6).
 - **Community Enhanced larp** (`gamingwithhomie/larp`) and its contributors provided several ported correctness, stability, performance, and screen-effect toggles (save recovery, indirect-record validation, BC7 dictionary decoding, GPU buffer sync/readback, `Wait32BitValueX` mask, Chapter 1 hang fix, upload deduplication, VRAM/RT/query optimizations, and PR #591 screen-effect wiring). [gamingwithhomie/larp](https://github.com/gamingwithhomie/larp).

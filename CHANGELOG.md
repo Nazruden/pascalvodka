@@ -1,3 +1,27 @@
+## 0.9.0 - Upstream sync to VODKA v0.7.5
+
+### The merge
+Merged `skuza-oss/vodka` `main` through release **v0.7.5** (merge base `ad61e457`, 103 upstream commits). Future upstream syncs should merge normally from this point.
+
+### Taken from upstream v0.7.1–v0.7.5 (high level)
+- **Reflex 2 Frame Warp** runtime hook-up, launcher UI, and `LARP_FRAME_WARP_MAX_DEG` (off or unavailable on GPUs/drivers without late warp; Pascal path unchanged).
+- **Rain fix** and opt-in `LARP_RAIN_FIX`.
+- **Audio crackling** mitigation on 8C/16T CPUs, scoped **barrier** and copy-path performance work, **MnK** fixes, Beer-by-Foxhound hardening, falling-rain particles, neural rendering settings plumbing, background-save and control updates carried since v0.7.0.
+- Full **launcher** rework restored (13 locales, previous-version rollback, shader inventory on update, install transaction).
+
+### Kept for Pascal / GTX 10
+- **meshemu** proxy (`d3d12.dll`), mesh-to-vertex path, corner batches, and `shader_replace` miss forms (`LARP_RT_MISS`, `.miss.dxil`).
+- **Ambient-live** indirect-light stand-in, Agility SDK 1.620.2 package, MVFG frame generation, native render scale / FSR native mode, exposure, bench script, and Pascal stability skips.
+- Hitch logger format used by `scripts/bench.ps1`; Pascal packaging in `scripts/build-release.ps1` (meshemu tree, `Run-Pascal.cmd`, local-light miss shaders).
+
+### Conflict notes (manual)
+- **GPU present path**: upstream Reflex 2 warp on RTX; Pascal exposure composite and mesh draw paths preserved.
+- **shader_replace**: upstream sidecar promotion plus Pascal miss-form selection.
+- **Launcher**: upstream feature set with Pascal zip allowlist and `CheatoOfficial/pascalvodka` release source.
+
+### Verified on this VM
+- `cargo test` on Linux for `larp-core`, `larp-formats`, and workspace crates that build without Windows/DXIL (see PR). **No in-game GTX 1080 Ti run** on this branch yet.
+
 ## 0.8.2 - A benchmark mode
 
 - **Benchmark mode**: `scripts/bench.ps1` reads a repeatable window from the
@@ -203,8 +227,6 @@ The Pascal fork now sits on upstream v0.6.1 instead of v0.5.5. This is a real re
 - The ambient stand-in and its shipped settings, the mesh proxy in both converter locations.
 - The Agility SDK 1.620.2 runtime for Windows 10 and older Windows 11.
 - `agility::choose()` and the allocator tuning now run together at startup.
-# Changelog
-
 ## 0.6.9 - Works on Windows 10 and older Windows 11: the Agility runtime ships
 
 0.6.8 only *said* that older Windows lacked the enhanced barriers the layer needs. This makes them work there.

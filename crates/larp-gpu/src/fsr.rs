@@ -137,11 +137,33 @@ pub fn version() -> Option<String> {
 /// releases its resources at once.
 struct Runtime {
     /// One caller at a time (`crate::ffx::Api`).
-    context: Mutex<ffx::Context>,
+    context: Mutex<Upscaler>,
     /// The sizes the context was made for: a dispatch past them is not
     /// passed to the runtime ([`valid_dispatch`]).
     max_render: [u32; 2],
     max_upscale: [u32; 2],
+}
+
+// Only a successful dispatch can consume a pending reset. Keep it per
+// context and order it with dispatch under the existing runtime lock.
+struct Upscaler {
+    handle: ffx::Context,
+    gap: bool,
+}
+
+impl Upscaler {
+    fn record(&mut self, requested: bool, dispatch: impl FnOnce(&mut ffx::Context, bool) -> u32) -> (u32, bool) {
+        let reset = requested || self.gap;
+        let result = dispatch(&mut self.handle, reset);
+        self.gap = result != ffx::OK;
+        (result, reset)
+    }
+}
+
+impl Runtime {
+    fn missed(&self) {
+        self.context.lock().unwrap_or_else(|e| e.into_inner()).gap = true;
+    }
 }
 
 // SAFETY: the runtime's handle, used under its lock.
@@ -154,7 +176,7 @@ impl Drop for Runtime {
         let Some(api) = ffx::api() else { return };
         let context = self.context.get_mut().unwrap_or_else(|e| e.into_inner());
         // SAFETY: a context the runtime made, used by nothing still to run.
-        let result = unsafe { (api.destroy)(context, std::ptr::null()) };
+        let result = unsafe { (api.destroy)(&mut context.handle, std::ptr::null()) };
         if result != ffx::OK {
             tracing::warn!(result, "FSR: a context could not be destroyed");
         }
@@ -234,6 +256,9 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
         (Context { runtime: None }, if result == ffx::OK { ffx::ERROR } else { result })
     };
     let Some(api) = ffx::api() else { return refused("no FidelityFX runtime", ffx::ERROR) };
+    if ffx::device_removed() {
+        return refused("the host device is removed", ffx::ERROR);
+    }
     let Some(mut backend) = ffx::backend() else { return refused("no host device", ffx::ERROR) };
     let version = title_version(desc);
     let mut version_desc = UpscaleVersion { header: Header::new(ffx::CREATE_UPSCALE_VERSION), version: version.unwrap_or(0) };
@@ -274,8 +299,17 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
         "FSR: the title's upscaler context made"
     );
     *RUNNING.lock().unwrap_or_else(|e| e.into_inner()) = running;
-    let runtime = Runtime { context: Mutex::new(context), max_render: title.max_render, max_upscale: title.max_upscale };
-    (Context { runtime: Some(Arc::new(runtime)) }, ffx::OK)
+    let upscaler = Upscaler { handle: context, gap: false };
+    (
+        Context {
+            runtime: Some(Arc::new(Runtime {
+                context: Mutex::new(upscaler),
+                max_render: title.max_render,
+                max_upscale: title.max_upscale,
+            })),
+        },
+        ffx::OK,
+    )
 }
 
 /// `ffxQuery` on an FSR context: the jitter phase count, jitter offset and
@@ -300,24 +334,7 @@ pub(crate) fn query(ctx: &Context, desc: *mut u8) -> Option<u32> {
     copy[1] = 0;
     let mut context = runtime.context.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: the runtime's context and a description of the type it names.
-    Some(unsafe { (api.query)(&mut *context, copy.as_mut_ptr().cast()) })
-}
-
-/// `FfxApiResourceState` bits as the legacy D3D12 states the runtime's
-/// barriers give them (`ffxGetDX12StateFromResourceState`).
-fn legacy_state(state: u32) -> u32 {
-    const MAP: [(u32, u32); 9] = [
-        (ffx::STATE_UNORDERED_ACCESS, 0x8),
-        (ffx::STATE_COMPUTE_READ, 0x40),
-        (1 << 3, 0x80),   // pixel read
-        (1 << 4, 0x800),  // copy source
-        (1 << 5, 0x400),  // copy destination
-        (1 << 6, 0x200),  // indirect argument
-        (1 << 8, 0x4),    // render target
-        (1 << 9, 0x10),   // depth attachment
-        (1 << 0, 0),      // common
-    ];
-    MAP.iter().filter(|(bit, _)| state & bit != 0).fold(0, |s, (_, legacy)| s | legacy)
+    Some(unsafe { (api.query)(&mut context.handle, copy.as_mut_ptr().cast()) })
 }
 
 /// Whether a dispatch may be passed to the runtime: sizes not zero and
@@ -379,12 +396,17 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
     let _zone = larp_tracy::zone!("upscaler: FSR dispatch");
     // SAFETY: the title's description of this type.
     let title = unsafe { desc.cast::<DispatchUpscale>().read_unaligned() };
-    let Some(api) = ffx::api() else { return ffx::ERROR };
-    let Some(runtime) = ctx.runtime.clone() else {
-        SKIPPED.fetch_add(1, Relaxed);
-        return ffx::ERROR;
-    };
-    if !valid_dispatch(title.render, title.upscale, runtime.max_render, runtime.max_upscale, title.jitter, title.vectors_scale) {
+    if let Some(runtime) = ctx.runtime.as_ref()
+        && !valid_dispatch(
+            title.render,
+            title.upscale,
+            runtime.max_render,
+            runtime.max_upscale,
+            title.jitter,
+            title.vectors_scale,
+        )
+    {
+        runtime.missed();
         SKIPPED.fetch_add(1, Relaxed);
         static SAID: AtomicBool = AtomicBool::new(false);
         if !SAID.swap(true, Relaxed) {
@@ -395,7 +417,8 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
                 max_upscale = ?runtime.max_upscale,
                 jitter = ?title.jitter,
                 vectors_scale = ?title.vectors_scale,
-                "FSR: a dispatch of no size, past the context's sizes or with a non-finite jitter or motion vector                  scale recorded nothing; the output keeps what it had (said once; counted)"
+                "FSR: a dispatch of no size, past the context's sizes or with a non-finite jitter or motion vector \
+                 scale recorded nothing; the output keeps what it had (said once; counted)"
             );
         }
         return ffx::ERROR;
@@ -404,6 +427,19 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
     let mut ran = false;
     crate::list::with_state(title_list, |list, state| {
         ran = true;
+        // A refused context can still receive dispatches. Resolve the list
+        // first so its miss is attached to the correct deferred recording.
+        // Match frame generation's device-loss guard. Keep the miss on this
+        // list and skip resource transitions as well as the SDK dispatch.
+        let api = ffx::api().filter(|_| !ffx::device_removed());
+        let (Some(api), Some(runtime)) = (api, ctx.runtime.as_ref()) else {
+            if let Some(runtime) = &ctx.runtime {
+                runtime.missed();
+            }
+            SKIPPED.fetch_add(1, Relaxed);
+            crate::dlssfg::missed_upscale(Some(title_list));
+            return;
+        };
         let named = title.resources.map(|r| r.resource as This);
         // Each resource stated as the title states it, where that holds
         // the runtime's use; else moved for the dispatch (module comment).
@@ -411,7 +447,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         let moved: Vec<(usize, u32, u32)> = (0..7)
             .filter(|&i| !named[i].is_null() && crate::resource::host_side(named[i]).is_some())
             .filter(|&i| title.resources[i].state & needs(i) == 0)
-            .map(|i| (i, legacy_state(title.resources[i].state), legacy_state(needs(i))))
+            .map(|i| (i, ffx::legacy_state(title.resources[i].state), ffx::legacy_state(needs(i))))
             .collect();
         for &(i, from, to) in &moved {
             crate::barriers::title_transition(list, named[i] as usize, u32::MAX, from, to);
@@ -439,10 +475,13 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
             d.sharpen = u8::from(sharpness > 0.0);
             d.sharpness = sharpness;
             let mut context = runtime.context.lock().unwrap_or_else(|e| e.into_inner());
-            // SAFETY: the runtime's context, an open host list and live
-            // host resources.
-            result = Some(unsafe { (api.dispatch)(&mut *context, &d.header) });
+            result = Some(context.record(title.reset != 0, |handle, reset| {
+                d.reset = u8::from(reset);
+                // SAFETY: the runtime's context, an open host list and live host resources.
+                unsafe { (api.dispatch)(handle, &d.header) }
+            }));
         } else {
+            runtime.missed();
             SKIPPED.fetch_add(1, Relaxed);
             static SAID: AtomicBool = AtomicBool::new(false);
             if !SAID.swap(true, Relaxed) {
@@ -456,12 +495,16 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         for &(i, from, to) in &moved {
             crate::barriers::title_transition(list, named[i] as usize, u32::MAX, to, from);
         }
-        let Some(result) = result else { return };
+        let Some((result, reset)) = result else {
+            crate::dlssfg::missed_upscale(Some(title_list));
+            return;
+        };
         // The runtime left the list in a state of its own.
         state.after_foreign(list);
         // The list's run needs the context: destroyed only after it.
         list.hold(Box::new(runtime.clone()));
         if result != ffx::OK {
+            crate::dlssfg::missed_upscale(Some(title_list));
             once_failed("dispatching", result);
             return;
         }
@@ -479,7 +522,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
                 upscale: title.upscale,
                 vectors_scale: title.vectors_scale,
                 jitter: title.jitter,
-                reset: title.reset != 0,
+                reset,
                 planes: title.planes,
                 fov: title.fov,
                 depth_inverted: ctx_flags & DEPTH_INVERTED != 0,
@@ -489,6 +532,10 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         );
     });
     if !ran {
+        if let Some(runtime) = &ctx.runtime {
+            runtime.missed();
+        }
+        crate::dlssfg::missed_upscale(None);
         SKIPPED.fetch_add(1, Relaxed);
     }
     code
@@ -509,3 +556,6 @@ pub(crate) fn report(frames: f64) -> String {
         REFUSED.load(Relaxed),
     )
 }
+
+#[cfg(test)]
+mod history_tests;
