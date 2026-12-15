@@ -1060,7 +1060,6 @@ mod tests {
     #[test]
     fn ordinary_local_model_is_pinned_and_still_requires_a_signature() {
         let root = local_fixture_root("path");
-        std::fs::create_dir(&root).unwrap();
         let path = root.join(RUNTIME);
         std::fs::write(&path, b"unsigned model").unwrap();
         let direct = local_copy(&root).unwrap().unwrap();
