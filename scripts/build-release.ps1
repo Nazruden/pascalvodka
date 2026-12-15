@@ -180,9 +180,9 @@ $version = Get-LauncherVersion (Join-Path $launcherDir 'src-tauri\Cargo.toml')
 $versions = [ordered]@{
     'launcher/src-tauri/Cargo.toml' = $version
     'launcher/src-tauri/Cargo.lock' = Get-LauncherVersion (Join-Path $launcherDir 'src-tauri\Cargo.lock')
-    'launcher/src-tauri/tauri.conf.json' = (Get-Content -Raw (Join-Path $launcherDir 'src-tauri\tauri.conf.json') | ConvertFrom-Json).version
-    'launcher/package.json' = (Get-Content -Raw (Join-Path $launcherDir 'package.json') | ConvertFrom-Json).version
-    'CHANGELOG.md' = ([regex]::Match((Get-Content -Raw (Join-Path $repo 'CHANGELOG.md')), '(?m)^## (\d\S*)')).Groups[1].Value
+    'launcher/src-tauri/tauri.conf.json' = (Get-Content -LiteralPath (Join-Path $launcherDir 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json).version
+    'launcher/package.json' = (Get-Content -LiteralPath (Join-Path $launcherDir 'package.json') -Raw | ConvertFrom-Json).version
+    'CHANGELOG.md' = ([regex]::Match((Get-Content -LiteralPath (Join-Path $repo 'CHANGELOG.md') -Raw), '(?m)^## (\d\S*)')).Groups[1].Value
 }
 $mismatches = @($versions.Values | Where-Object { $_ -isnot [string] -or $_ -cne $version })
 if ($version -notmatch '^\d+\.\d+\.\d+$' -or $mismatches.Count) {
@@ -296,7 +296,7 @@ $shaderSource = Join-Path $repo 'shaders\replace'
 $shaderOutput = Join-Path $repo 'target\shader-replace'
 # Exclude shaders listed in RETIRED (crates/larp-gpu/src/shader_replace.rs) so clean installs
 # do not ship unused graphics-stage replacements or log "is retired" lines on boot (#227).
-$shaderReplaceRs = Get-Content -Raw (Join-Path $repo 'crates\larp-gpu\src\shader_replace.rs')
+$shaderReplaceRs = Get-Content -Raw -LiteralPath (Join-Path $repo 'crates\larp-gpu\src\shader_replace.rs')
 # Upstream moved the list into an included file; read it there when it is.
 $retiredFile = Join-Path $repo 'crates\larp-gpu\src\retired_shaders.rs'
 if (Test-Path $retiredFile) { $shaderReplaceRs = Get-Content -Raw $retiredFile }
