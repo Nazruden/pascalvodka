@@ -115,6 +115,14 @@ pub(super) fn live_group(group_id: u32, skip_leader: bool) -> Result<bool> {
     Ok(false)
 }
 
+fn transient_esrch(err: &anyhow::Error) -> bool {
+    use std::error::Error;
+    err.root_cause()
+        .downcast_ref::<std::io::Error>()
+        .and_then(std::io::Error::raw_os_error)
+        == Some(3)
+}
+
 #[test]
 fn stop_after_leader_exit_escalates_without_touching_another_group() {
     use std::{process::Stdio, thread::sleep};
@@ -136,8 +144,7 @@ fn stop_after_leader_exit_escalates_without_touching_another_group() {
         match running.poll(false) {
             Ok(None) => break,
             Ok(Some(status)) => panic!("runner exited early: {status}"),
-            Err(e)
-                if e.raw_os_error() == Some(3) && Instant::now() < deadline =>
+            Err(e) if transient_esrch(&e) && Instant::now() < deadline =>
             {
                 sleep(Duration::from_millis(10));
             }
