@@ -1,3 +1,31 @@
+## 0.9.1 - Upstream sync to VODKA v0.7.6
+
+### The merge
+Merged `skuza-oss/vodka` release **v0.7.6** (18 commits on top of v0.7.5). Shader cache and CPU VSH5 translations are preserved per upstream; no full shader rebuild required when upgrading from PascalVODKA 0.9.0.
+
+### Taken from upstream v0.7.6 (high level)
+- **PIX-driven CPU prep and frame pacing** (async logger, heap upload staging, batched detile, coalesced copy batches, lower submit-thread overhead; `LARP_SYNC_LOG=1`, `VODKA_BATCH_DETILE=0`, `LARP_DEFER_CLOSE=0` kill-switches).
+- **Driving texture streaming / freeze fix** (`#1896`): priority inheritance in `pipeline::make`, thin-stream fairness; `LARP_THIN_STREAM_YIELD` is **opt-in** (default off).
+- **NVIDIA DXCache** warm-map at startup and bounded in-world non-cull PSO waits.
+- **Lighting / P11 split fixes** ported from `#2784` (default split-lighting sync `Past46`, producer ordering).
+- **HDR picture settings**, F10 tab split (**Picture** vs **HDR & FX**), startup HDR refresh (`LARP_HDR_REFRESH=0` to disable).
+- **Auto Perf Alerts** (F11) and live **Limiter:** advisor; launcher VRAM fit bar and GPU arch badges.
+- **Series S** default upscaler mode **Quality** (console profile; unchanged on PC Pascal runs).
+- DLSS SR release under Ray Reconstruction on <=10 GiB GPUs (not GTX 10 DXR path).
+
+### Kept for Pascal / GTX 10
+- **meshemu** proxy and mesh draw path, `LARP_RT_MISS` / `.miss.dxil`, ambient-live, MVFG, native render scale detours, exposure composite, Agility SDK package, Pascal zip layout, hitch log format for `bench.ps1`, launcher `REPO` for this fork.
+- **`LARP_ASYNC_MESH`** and mesh PSO wait policy on top of upstream `wait_until_ready` / DXCache bounds.
+- `scripts/check.ps1` still skips `shipped_replacements` until release SHA256SUMS are refreshed.
+
+### Conflict notes (manual)
+- **`pipeline/make.rs`**: upstream `wait_until_ready` + bounded DXCache waits; Pascal `async_mesh` early return retained.
+- **`hooks.rs`**: Pascal `own_upscaler` detours kept; upstream TAAU render-size regression test added.
+- **Launcher versions** bumped to **0.9.1**; `apps/larp` crate version tracks upstream **0.7.6**.
+
+### Verified on this VM
+- Linux `cargo test` / Windows-target `cargo check` as in CI (see PR). **No in-game GTX 1080 Ti run** on this branch yet.
+
 ## 0.9.0 - Upstream sync to VODKA v0.7.5
 
 ### The merge

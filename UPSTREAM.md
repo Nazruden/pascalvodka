@@ -1,6 +1,6 @@
 # Tracking upstream VODKA
 
-PascalVODKA is based on **VODKA v0.7.5** (merged on the `cursor/upstream-v075-merge-2834` branch; prior base `ad61e457` for v0.7.0). The repository keeps upstream's
+PascalVODKA is based on **VODKA v0.7.6** (merged on `cursor/upstream-v076-merge-d382`, atop the v0.7.5 work in `cursor/upstream-v075-merge-2834` / PR #1; prior base `ad61e457` for v0.7.0). The repository keeps upstream's
 full history, so new upstream commits merge normally.
 
 ## Remotes
