@@ -768,7 +768,7 @@ mod integration_tests {
             let status = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
-                    "logging::tests::flush_drains_active_subscriber_before_exit",
+                    "logging::integration_tests::flush_drains_active_subscriber_before_exit",
                 ])
                 .env(CHILD, &path)
                 .env("LARP_LOG_FILE", &path)
